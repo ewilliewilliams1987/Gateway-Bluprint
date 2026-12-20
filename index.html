@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gateway Blueprint</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  .panel {
+    position: absolute; top: 10px; right: 10px; z-index: 1000;
+    background: #fff; border-radius: 8px; padding: 10px 12px;
+    box-shadow: 0 1px 6px rgba(0,0,0,.25); font-size: 13px; max-width: 220px;
+  }
+  .panel h1 { font-size: 15px; margin: 0 0 6px; }
+  .panel label { display: flex; align-items: center; gap: 6px; margin: 3px 0; cursor: pointer; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #555; display: inline-block; }
+  .count { color: #666; margin-left: auto; }
+  .popup h3 { margin: 0 0 4px; font-size: 14px; }
+  .popup .meta { color: #555; font-size: 12px; margin-bottom: 6px; }
+  .popup p { margin: 4px 0; font-size: 12.5px; }
+  .popup a { font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <h1>Gateway Blueprint</h1>
+  <div id="filters"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const TIERS = {
+  'Local Impact': { color: '#2a9d8f', radius: 6 },
+  'Neighborhood': { color: '#e9c46a', radius: 8 },
+  'Mid-scale':    { color: '#f4a261', radius: 10 },
+  'Major':        { color: '#d62828', radius: 13 }
+};
+
+const map = L.map('map').setView([39.5, -98.35], 4);
+L.tileLayer('https://{s}.basemap.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OpenStreetMap contributors &copy; CARTO', maxZoom: 19
+}).addTo(map);
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const layers = {};
+Object.keys(TIERS).forEach(t => layers[t] = L.layerGroup().addTo(map));
+
+fetch('data/pins.geojson')
+  .then(r => r.json())
+  .then(fc => {
+    const counts = {};
+    fc.features.forEach(f => {
+      const p = f.properties;
+      const style = TIERS[p.tier];
+      if (!style) return;
+      counts[p.tier] = (counts[p.tier] || 0) + 1;
+      const [lng, lat] = f.geometry.coordinates;
+      const sources = (p.sources || []).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('<br>');
+      L.circleMarker([lat, lng], {
+        radius: style.radius, color: '#fff', weight: 1.5,
+        fillColor: style.color, fillOpacity: 0.9
+      }).bindPopup(`<div class="popup">
+          <h3>${esc(p.name)}</h3>
+          <div class="meta">${esc(p.city)}, ${esc(p.state)} · ${esc(p.tier)} · ${esc(p.corridor)} corridor<br>${esc(p.category)} · ${esc(p.status)}</div>
+          <p>${esc(p.description)}</p>
+          <p><b>Benefit:</b> ${esc(p.benefits)}</p>
+          ${sources}
+        </div>`, { maxWidth: 300 })
+        .addTo(layers[p.tier]);
+    });
+
+    const box = document.getElementById('filters');
+    Object.entries(TIERS).forEach(([tier, s]) => {
+      const id = 'f-' + tier.replace(/\W/g, '');
+      box.insertAdjacentHTML('beforeend',
+        `<label for="${id}"><input type="checkbox" id="${id}" checked>
+         <span class="dot" style="background:${s.color}"></span>${tier}
+         <span class="count">${counts[tier] || 0}</span></label>`);
+      document.getElementById(id).addEventListener('change', e => {
+        e.target.checked ? layers[tier].addTo(map) : map.removeLayer(layers[tier]);
+      });
+    });
+  });
+</script>
+</body>
+</html>
